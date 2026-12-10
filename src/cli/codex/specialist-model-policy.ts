@@ -1,4 +1,5 @@
 import { codexSpecialistModelDefaults } from "../../codex/agent-model-defaults.js"
+import { configuredModel, isAstraModel, type ConfiguredModel } from "./policy-model-report.js"
 import type { CodexPaths } from "./paths.js"
 import { editPolicyToml, policyTomlString, scanPolicyToml, PolicyTomlError } from "./policy-toml.js"
 import { policySnapshot, type PolicyDelta, type PolicySnapshot, PolicyTransactionError } from "./policy-transaction.js"
@@ -9,6 +10,7 @@ export function inspectSpecialistModelPolicy(paths: CodexPaths) {
   const astraAssignments: string[] = []
   const userOwnedAssignments: string[] = []
   const holds: string[] = []
+  const configuredModels: ConfiguredModel[] = []
   const state = readCodexInstallState(paths.installState)
   if (state !== undefined) {
     for (const agent of requireCanonicalCodexInstallState(paths, state).values()) {
@@ -17,7 +19,10 @@ export function inspectSpecialistModelPolicy(paths: CodexPaths) {
       if (snapshot.digest !== agent.sha256) {
         userOwnedAssignments.push(agent.name)
         try {
-          if (policyTomlString(scanPolicyToml(Buffer.from(snapshot.bytes).toString("utf8")), "model") === "gpt-6-astra") astraAssignments.push(agent.name)
+          const document = scanPolicyToml(Buffer.from(snapshot.bytes).toString("utf8"))
+          const model = policyTomlString(document, "model")
+          configuredModels.push(configuredModel(agent.name, model, policyTomlString(document, "model_reasoning_effort")))
+          if (isAstraModel(model)) astraAssignments.push(agent.name)
         } catch (error) {
           if (!(error instanceof PolicyTomlError)) throw error
           // Invalid operator-authored TOML stays unowned; core doctor reports the edited asset.
@@ -26,13 +31,14 @@ export function inspectSpecialistModelPolicy(paths: CodexPaths) {
       }
       const document = scanPolicyToml(Buffer.from(snapshot.bytes).toString("utf8"))
       const model = policyTomlString(document, "model")
-      if (model === "gpt-6-astra") astraAssignments.push(agent.name)
+      configuredModels.push(configuredModel(agent.name, model, policyTomlString(document, "model_reasoning_effort")))
+      if (isAstraModel(model)) astraAssignments.push(agent.name)
       const route = codexSpecialistModelDefaults(agent.name)
       if (model !== route.model) driftedAssignments.push(agent.name)
       if (policyTomlString(document, "model_reasoning_effort") !== route.modelReasoningEffort) driftedAssignments.push(`${agent.name}:reasoning`)
     }
   }
-  return { driftedAssignments, astraAssignments, userOwnedAssignments, holds }
+  return { driftedAssignments, astraAssignments, userOwnedAssignments, holds, configuredModels }
 }
 
 export function stageSpecialistModelPolicy(paths: CodexPaths): { readonly deltas: readonly PolicyDelta[]; readonly guards: readonly PolicySnapshot[] } {

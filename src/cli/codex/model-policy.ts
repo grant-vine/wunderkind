@@ -9,10 +9,13 @@ import { applyPolicyTransaction, policySnapshot, type PolicyDelta } from "./poli
 import { activePolicyProfile, CODEX_POLICY_ROLES, readPolicyLayers, readPolicyReceipt, receiptForKey, resolvePolicyKey, seedPolicyLayer, splitPolicyModel, type PolicyKeyReceipt } from "./policy-overrides.js"
 import { assertRoleProvenance, resolvePolicyUpstream, stageUpstreamPolicy } from "./policy-upstream.js"
 import { inspectSpecialistModelPolicy, stageSpecialistModelPolicy } from "./specialist-model-policy.js"
+import { configuredModel, isAstraModel, type ConfiguredModel } from "./policy-model-report.js"
 export type CodexModelPolicyStatus = "compliant" | "advisory" | "drifted" | "unsafe"
 export interface CodexModelPolicyReport {
   readonly status: CodexModelPolicyStatus
   readonly astraAssignments: readonly string[]
+  readonly configuredModels: readonly ConfiguredModel[]
+  readonly routingVerification: "not-verified"
   readonly driftedAssignments: readonly string[]
   readonly userOwnedAssignments: readonly string[]
   readonly missingAssignments: readonly string[]
@@ -31,10 +34,12 @@ function policyContext(paths: CodexPaths | { readonly codexHome: string; readonl
 }
 export function inspectCodexModelPolicy(paths = resolveCodexPaths()): CodexModelPolicyReport {
   const astraAssignments: string[] = []; const driftedAssignments: string[] = []; const userOwnedAssignments: string[] = []; const missingAssignments: string[] = []; const disabledAssignments: string[] = []; const unknownAssignments: string[] = []; const holds: string[] = []
+  const configuredModels: ConfiguredModel[] = []
   try {
     const { receipt, layers, profile } = policyContext(paths)
     const specialists = inspectSpecialistModelPolicy(paths)
     astraAssignments.push(...specialists.astraAssignments)
+    configuredModels.push(...specialists.configuredModels)
     driftedAssignments.push(...specialists.driftedAssignments)
     userOwnedAssignments.push(...specialists.userOwnedAssignments)
     holds.push(...specialists.holds)
@@ -42,17 +47,25 @@ export function inspectCodexModelPolicy(paths = resolveCodexPaths()): CodexModel
     const rootDocument = root.bytes === undefined ? undefined : scanPolicyToml(Buffer.from(root.bytes).toString("utf8"))
     const rootModel = rootDocument === undefined ? undefined : policyTomlString(rootDocument, "model")
     for (const assignment of rootDocument?.assignments ?? []) {
+      if (assignment.path.length === 2 && assignment.path[0] === "agents" && assignment.path[1] === "default_subagent_model") {
+        const model = policyTomlString(scanPolicyToml(`model = ${assignment.value}\n`), "model")
+        configuredModels.push(configuredModel("default-subagent", model, undefined))
+        if (isAstraModel(model)) astraAssignments.push("default-subagent")
+      }
       if (assignment.path.length === 3 && assignment.path[0] === "profiles" && assignment.path[2] === "model") {
         const label = `profile:${assignment.path[1] ?? "unknown"}`; userOwnedAssignments.push(label)
-        if (assignment.value === '"gpt-6-astra"' || assignment.value === "'gpt-6-astra'") astraAssignments.push(label)
+        const model = policyTomlString(scanPolicyToml(`model = ${assignment.value}\n`), "model")
+        configuredModels.push(configuredModel(label, model, undefined))
+        if (isAstraModel(model)) astraAssignments.push(label)
       }
     }
     const rootReceipt = receiptForKey(receipt, rootPath, ["model"])
     if (rootModel === undefined) missingAssignments.push("root")
-    else if (rootModel === "gpt-6-astra") astraAssignments.push("root")
+    else if (isAstraModel(rootModel)) astraAssignments.push("root")
     if (rootModel !== undefined && rootReceipt?.value !== rootModel) userOwnedAssignments.push("root")
     else if (rootModel !== "gpt-6.1-sol") driftedAssignments.push("root")
     const rootReasoning = rootDocument === undefined ? undefined : policyTomlString(rootDocument, "model_reasoning_effort")
+    if (rootModel !== undefined) configuredModels.push(configuredModel("root", rootModel, rootReasoning))
     const rootReasoningReceipt = receiptForKey(receipt, rootPath, ["model_reasoning_effort"])
     if (rootReasoning === undefined && rootReasoningReceipt !== undefined) holds.push("Withdrawn managed root reasoning")
     else if (rootReasoning !== undefined && rootReasoningReceipt?.value !== rootReasoning) userOwnedAssignments.push("root:reasoning")
@@ -66,10 +79,16 @@ export function inspectCodexModelPolicy(paths = resolveCodexPaths()): CodexModel
       const keyReceipt = override === undefined ? undefined : receiptForKey(receipt, override.layer.snapshot.path, override.key)
       const userOwned = override !== undefined && keyReceipt?.value !== override.value
       if (userOwned) userOwnedAssignments.push(role.id)
+      if (typeof override?.value === "string") {
+        const requested = splitPolicyModel(override.value)
+        configuredModels.push(configuredModel(`${role.id}:override`, requested.model, requested.reasoning))
+        if (isAstraModel(override.value)) astraAssignments.push(role.id)
+      }
       const snapshot = policySnapshot(join(paths.codexHome, "agents", `${role.id}.toml`))
       if (snapshot.bytes === undefined) { missingAssignments.push(role.id); continue }
       const document = scanPolicyToml(Buffer.from(snapshot.bytes).toString("utf8")); const model = policyTomlString(document, "model")
-      if (model === "gpt-6-astra") astraAssignments.push(role.id)
+      configuredModels.push(configuredModel(role.id, model, policyTomlString(document, "model_reasoning_effort")))
+      if (isAstraModel(model) && !astraAssignments.includes(role.id)) astraAssignments.push(role.id)
       const expected = typeof override?.value === "string" ? splitPolicyModel(override.value).model : role.model
       if (model !== expected) driftedAssignments.push(role.id)
       const reasoningRole = role.id === "default" ? "lazycodex-worker-medium" : role.id
@@ -99,10 +118,10 @@ export function inspectCodexModelPolicy(paths = resolveCodexPaths()): CodexModel
     const installedRoles = roles.length - missingAssignments.filter((id) => id !== "root").length - disabledAssignments.length
     const status = holds.length > 0 || driftedAssignments.length > 0 ? "drifted" : missingAssignments.length > 0 || userOwnedAssignments.length > 0 || unknownAssignments.length > 0 ? "advisory" : "compliant"
     // Missing upstream installation is reported independently from Wunderkind core health.
-    return { status: installedRoles === 0 && holds.length === 0 && specialists.driftedAssignments.length === 0 ? "advisory" : status, astraAssignments, driftedAssignments: [...new Set(driftedAssignments)], userOwnedAssignments, missingAssignments, disabledAssignments, unknownAssignments, holds }
+    return { status: installedRoles === 0 && holds.length === 0 && specialists.driftedAssignments.length === 0 ? "advisory" : status, configuredModels, routingVerification: "not-verified", astraAssignments, driftedAssignments: [...new Set(driftedAssignments)], userOwnedAssignments, missingAssignments, disabledAssignments, unknownAssignments, holds }
   } catch (error) {
     if (!(error instanceof Error)) throw error
-    return { status: "unsafe", astraAssignments, driftedAssignments, userOwnedAssignments, missingAssignments, disabledAssignments, unknownAssignments, holds: [error.message] }
+    return { status: "unsafe", configuredModels, routingVerification: "not-verified", astraAssignments, driftedAssignments, userOwnedAssignments, missingAssignments, disabledAssignments, unknownAssignments, holds: [error.message] }
   }
 }
 export function applyCodexModelPolicy(paths = resolveCodexPaths(), options: CodexModelPolicyOptions = {}): CodexModelPolicyReport {

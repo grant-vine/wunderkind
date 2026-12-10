@@ -249,8 +249,11 @@ export function runCodexDoctor(options: CodexDoctorOptions = {}): number {
     console.log(`Reviewed upstream compatibility: ${report.core.reviewedUpstreamCompatibility}`)
     console.log(`Policy repair trust: ${report.core.policyRepairTrust.status} (${report.core.policyRepairTrust.reason})`)
     console.log(`Model policy status: ${report.core.modelPolicyStatus}`)
-    const modelPolicyDetail = report.modelPolicy.astraAssignments.length > 0 ? `; Astra assigned to ${report.modelPolicy.astraAssignments.join(", ")}` : ""
+    const modelPolicyDetail = report.modelPolicy.astraAssignments.length > 0 ? `; Astra configured for ${report.modelPolicy.astraAssignments.join(", ")}` : ""
     console.log(`Model policy: ${report.modelPolicy.status}${modelPolicyDetail}`)
+    console.log("Configured models (file values only; runtime routing, availability and cost are not verified):")
+    for (const assignment of report.modelPolicy.configuredModels) console.log(`- ${assignment.role}: ${assignment.model ?? "custom, missing or unrecognized"}; reasoning=${assignment.reasoning ?? "unknown"}`)
+    if (report.modelPolicy.unknownAssignments.length > 0) console.log(`Uninspected custom agents: ${report.modelPolicy.unknownAssignments.join(", ")}`)
     for (const [name, status] of Object.entries(report.core.agents)) console.log(`- agent ${name}: ${status}`)
     console.log(`- plugin manifest: ${report.core.pluginManifest}`)
     for (const [name, status] of Object.entries(report.core.skills)) console.log(`- skill ${name}: ${status}`)

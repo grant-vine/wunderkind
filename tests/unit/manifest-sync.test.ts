@@ -80,12 +80,12 @@ function isCurrentUpgradeContract(contract: Record<string, unknown>): boolean {
   const optionalHostTools = contract.optionalHostTools
   const typeSafeSdk = contract.typeSafeSdk
 
-  return hasStringField(contract, "candidate", "0.28.13")
+  return hasStringField(contract, "candidate", "0.28.14")
     && hasStringField(contract, "candidate", WUNDERKIND_CANONICAL_MANIFEST.package.version)
-    && hasStringField(contract, "sourceCommit", "34ad7ee4a6e0b6c2651cae47f167df3610efdacd")
+    && hasStringField(contract, "sourceCommit", "fd19cfa5bfacd50bf8ff77f12ad6f840bc3f6927")
     && isRecord(comparison)
-    && hasStringField(comparison, "version", "0.28.12")
-    && hasStringField(comparison, "commit", "34ad7ee4a6e0b6c2651cae47f167df3610efdacd")
+    && hasStringField(comparison, "version", "0.28.13")
+    && hasStringField(comparison, "commit", "fd19cfa5bfacd50bf8ff77f12ad6f840bc3f6927")
     && isRecord(openCode)
     && hasStringField(openCode, "plugin", "1.19.6")
     && hasStringField(openCode, "sdk", "1.19.6")

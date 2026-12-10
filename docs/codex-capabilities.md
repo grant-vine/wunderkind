@@ -1,6 +1,6 @@
 # Codex edition capabilities
 
-The Codex edition ships in `@grant-vine/wunderkind` `0.27.0` and later. It complements Codex and LazyCodex. The `0.28.13` release candidate targets OpenCode plugin/SDK `1.19.6` and OMO/LazyCodex `5.1.72`, from published `0.28.12` at `34ad7ee4a6e0b6c2651cae47f167df3610efdacd`; it does not claim publication or a consumer host upgrade.
+The Codex edition ships in `@grant-vine/wunderkind` `0.27.0` and later. It complements Codex and LazyCodex. The `0.28.14` release targets OpenCode plugin/SDK `1.19.6` and OMO/LazyCodex `5.1.72`, from published `0.28.13` at `fd19cfa5bfacd50bf8ff77f12ad6f840bc3f6927`. Doctor reports inspected model settings and versioned Astra assignments; runtime routing and cost remain unverified.
 
 ## Prerequisites and lifecycle
 

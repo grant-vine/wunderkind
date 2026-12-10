@@ -66,7 +66,7 @@ describe("Codex specialist model policy", () => {
     // Given
     const { fixture, paths } = legacyInstall()
     const file = join(paths.agentsDir, "wunderkind-ciso.toml")
-    writeFileSync(file, `model = "gpt-6-astra"\n${readFileSync(file, "utf8")}`)
+    writeFileSync(file, `model = "gpt-6.2-astra-fast"\n${readFileSync(file, "utf8")}`)
     const before = readFileSync(file, "utf8")
     const stateBefore = readFileSync(paths.installState, "utf8")
     try {
@@ -75,6 +75,7 @@ describe("Codex specialist model policy", () => {
       expect(readFileSync(file, "utf8")).toBe(before)
       expect(readFileSync(paths.installState, "utf8")).toBe(stateBefore)
       expect(getCodexDoctorReport().modelPolicy.astraAssignments).toContain("wunderkind-ciso")
+      expect(getCodexDoctorReport().modelPolicy.configuredModels).toContainEqual({ role: "wunderkind-ciso", model: "gpt-6.2-astra-fast", reasoning: null })
       expect(getCodexDoctorReport().modelPolicy.userOwnedAssignments).toContain("wunderkind-ciso")
     } finally { cleanup(fixture) }
   })

@@ -94,6 +94,50 @@ describe("Codex doctor", () => {
     }
   })
 
+  it("reports versioned Astra assignments in root and profiles without claiming runtime routing", () => {
+    const paths = sandbox()
+    configure(paths, createFakeCodex())
+    try {
+      installCodexWunderkind()
+      writeFileSync(join(paths.codexHome, "config.toml"), 'model = "gpt-6.2-astra-fast"\nmodel_reasoning_effort = "high"\n[profiles.operator]\nmodel = "gpt-6.2-astra"\n[agents]\ndefault_subagent_model = "gpt-6-astra"\n')
+      const report = getCodexDoctorReport().modelPolicy
+      expect(report.astraAssignments).toContain("root")
+      expect(report.astraAssignments).toContain("profile:operator")
+      expect(report.astraAssignments).toContain("default-subagent")
+      expect(report.configuredModels).toContainEqual({ role: "root", model: "gpt-6.2-astra-fast", reasoning: "high" })
+      expect(report.configuredModels).toContainEqual({ role: "profile:operator", model: "gpt-6.2-astra", reasoning: null })
+    } finally { cleanup(paths) }
+  })
+
+  it("reports a durable Astra override even when its agent file is missing", () => {
+    const paths = sandbox()
+    const originalCwd = process.cwd()
+    configure(paths, createFakeCodex())
+    try {
+      process.chdir(paths.home)
+      installCodexWunderkind()
+      mkdirSync(join(paths.home, ".omo"), { recursive: true })
+      writeFileSync(join(paths.home, ".omo", "omo.jsonc"), '{"[codex]":{"agents":{"explorer":{"model":"gpt-6.2-astra:high"}}}}')
+      const report = getCodexDoctorReport().modelPolicy
+      expect(report.astraAssignments).toContain("explorer")
+      expect(report.configuredModels).toContainEqual({ role: "explorer:override", model: "gpt-6.2-astra", reasoning: "high" })
+      expect(report.missingAssignments).toContain("explorer")
+      expect(report.routingVerification).toBe("not-verified")
+    } finally { process.chdir(originalCwd); cleanup(paths) }
+  })
+
+  it("does not echo arbitrary operator text from model fields", () => {
+    const paths = sandbox()
+    configure(paths, createFakeCodex())
+    try {
+      installCodexWunderkind()
+      writeFileSync(join(paths.codexHome, "config.toml"), 'model = "private-token-value"\n')
+      const report = getCodexDoctorReport().modelPolicy
+      expect(report.configuredModels).toContainEqual({ role: "root", model: null, reasoning: null })
+      expect(JSON.stringify(report)).not.toContain("private-token-value")
+    } finally { cleanup(paths) }
+  })
+
   it("reports a versioned, redacted JSON health result without mutating a current install", () => {
     const paths = sandbox()
     configure(paths, createFakeCodex())
