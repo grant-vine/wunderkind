@@ -41,7 +41,13 @@ Wunderkind `0.28.2` makes the no-Astra-by-default policy observable and repairab
 
 ## Current compatibility baseline
 
-The `0.28.12` release candidate targets OpenCode plugin/SDK `1.19.5` and OMO/LazyCodex `5.1.72`, from published `0.28.11` at `eeff9c776b6a6d031457319c728c15c4808ae42e`. The public CLI floor remains Node `>=22.12.0` or Bun `1+`; validation uses Bun `1.4.4` and `@types/node` `26.6.6`. Ollama `0.40.16` is an optional local host tool, not a package dependency. Four retained specialists use GPT-6.1 Sol/high; marketing and creative direction use GPT-6.1 Terra/high and require a Responses-capable host route. Model catalog visibility does not prove request-path availability, quality, or benchmark performance. Sol/Luna category defaults remain in place and Astra stays operator opt-in. Review [the host upgrade and rollout runbook](docs/upgrading.md) before changing a consumer installation.
+The `0.28.13` release candidate targets OpenCode plugin/SDK `1.19.6` and OMO/LazyCodex `5.1.72`, from published `0.28.12` at `34ad7ee4a6e0b6c2651cae47f167df3610efdacd`. The public CLI floor remains Node `>=22.12.0` or Bun `1+`; validation uses Bun `1.4.4` and `@types/node` `26.6.6`. Ollama `0.40.16` is an optional local host tool, not a package dependency. Four retained specialists use GPT-6.1 Sol/high; marketing and creative direction use GPT-6.1 Terra/high and require a Responses-capable host route. Model catalog visibility does not prove request-path availability, quality, or benchmark performance. Sol/Luna category defaults remain in place and Astra stays operator opt-in. Review [the host upgrade and rollout runbook](docs/upgrading.md) before changing a consumer installation.
+
+## What's new in 0.28.13
+
+- Updates the paired OpenCode 1.x plugin and SDK to 1.19.6 and refreshes discovery guidance in the bundled grill-me skill.
+- Keeps model routing and the reviewed LazyCodex 5.1.72 policy graph unchanged. Later LazyCodex graphs remain unverified and held for policy repair.
+- OpenCode 2 compatibility requires a separate plugin and client migration. Native Windows policy repair remains on hold until the documented Windows gate has passed and its evidence has been reviewed.
 
 ## What's new in 0.28.12
 

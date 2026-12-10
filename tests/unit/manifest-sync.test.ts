@@ -80,15 +80,15 @@ function isCurrentUpgradeContract(contract: Record<string, unknown>): boolean {
   const optionalHostTools = contract.optionalHostTools
   const typeSafeSdk = contract.typeSafeSdk
 
-  return hasStringField(contract, "candidate", "0.28.12")
+  return hasStringField(contract, "candidate", "0.28.13")
     && hasStringField(contract, "candidate", WUNDERKIND_CANONICAL_MANIFEST.package.version)
-    && hasStringField(contract, "sourceCommit", "eeff9c776b6a6d031457319c728c15c4808ae42e")
+    && hasStringField(contract, "sourceCommit", "34ad7ee4a6e0b6c2651cae47f167df3610efdacd")
     && isRecord(comparison)
-    && hasStringField(comparison, "version", "0.28.11")
-    && hasStringField(comparison, "commit", "eeff9c776b6a6d031457319c728c15c4808ae42e")
+    && hasStringField(comparison, "version", "0.28.12")
+    && hasStringField(comparison, "commit", "34ad7ee4a6e0b6c2651cae47f167df3610efdacd")
     && isRecord(openCode)
-    && hasStringField(openCode, "plugin", "1.19.5")
-    && hasStringField(openCode, "sdk", "1.19.5")
+    && hasStringField(openCode, "plugin", "1.19.6")
+    && hasStringField(openCode, "sdk", "1.19.6")
     && hasStringField(contract, "omo", "5.1.72")
     && isRecord(codexPolicy)
     && hasStringField(codexPolicy, "version", "5.1.72")
@@ -199,8 +199,8 @@ describe("manifest version sync", () => {
     }
 
     expect(packageJson.version).toBe(WUNDERKIND_CANONICAL_MANIFEST.package.version)
-    expect(dependencies["@opencode-ai/plugin"]).toBe("1.19.5")
-    expect(dependencies["@opencode-ai/sdk"]).toBe("1.19.5")
+    expect(dependencies["@opencode-ai/plugin"]).toBe("1.19.6")
+    expect(dependencies["@opencode-ai/sdk"]).toBe("1.19.6")
     expect(dependencies["oh-my-openagent"]).toBe("5.1.72")
     expect(isRecord(devDependencies)).toBe(true)
     if (!isRecord(devDependencies)) {
@@ -238,7 +238,7 @@ describe("manifest version sync", () => {
     const contract = readUpgradeContract(upgradeBody)
     expect(isCurrentUpgradeContract(contract)).toBe(true)
 
-    const stalePluginFixture = upgradeBody.replace('"plugin":"1.19.5"', '"plugin":"1.19.4"')
+    const stalePluginFixture = upgradeBody.replace('"plugin":"1.19.6"', '"plugin":"1.19.4"')
     const staleOmoFixture = upgradeBody.replace('"omo":"5.1.72"', '"omo":"5.1.50"')
     const untrustedPolicyFixture = upgradeBody.replace('"trust":"verified-hash-bound-disposable-stage"', '"trust":"unverified"')
     const incompleteArtifactFixture = upgradeBody.replace('"disposableStage":"53/53"', '"disposableStage":"52/53"')
