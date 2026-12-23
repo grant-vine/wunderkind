@@ -57,6 +57,7 @@ Prefer a compact markdown table:
 |---|---|---|---|
 
 Add an `## Open Questions` section when needed.
+When a definition refers to another glossary term, make that relationship explicit and use the same canonical spelling; bold the referenced term when it improves readability.
 
 ## Hard rules
 

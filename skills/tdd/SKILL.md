@@ -65,6 +65,7 @@ Do not trigger this skill for:
 
 - Red-green-refactor is mandatory: fail first, pass minimally, then improve structure.
 - Test the public interface: assert inputs, outputs, errors, and observable side effects through exported contracts rather than private helpers.
+- Keep boundary mocks faithful to the real dependency: ground their responses, errors, and side effects in documented behavior, recorded fixtures, types, or a contract test. A mock that invents behavior can make a broken integration appear green.
 - Add the smallest regression that proves the bug or feature; do not batch unrelated test ideas into one cycle.
 - Cover one complete vertical slice per scenario: for each meaningful user-facing slice, prove one end-to-end behavior from entry point to durable outcome.
 - Treat strict TypeScript flags as part of the contract: omitting an optional property is different from passing `undefined`, and indexed access must account for `T | undefined` in assertions.
