@@ -126,14 +126,14 @@ type CompactionOutput = {
   metadata?: (input: TestMetadataEvent) => void
 }
 
-type PluginModule = { default: (...args: unknown[]) => Promise<{ "experimental.chat.system.transform"?: (input: unknown, output: TestOutput) => Promise<void>; "experimental.session.compacting"?: (input: unknown, output: CompactionOutput) => Promise<void>; "chat.message"?: (input: { sessionID: string; messageID?: string }, output: { message: unknown; parts: readonly unknown[] }) => Promise<void>; "permission.ask"?: (input: { type: string; pattern?: string | string[]; metadata: Record<string, unknown> }, output: { status: "ask" | "allow" | "deny" }) => Promise<void>; tool?: Record<string, unknown> }> }
+type PluginModule = { default: { server: (...args: unknown[]) => Promise<{ "experimental.chat.system.transform"?: (input: unknown, output: TestOutput) => Promise<void>; "experimental.session.compacting"?: (input: unknown, output: CompactionOutput) => Promise<void>; "chat.message"?: (input: { sessionID: string; messageID?: string }, output: { message: unknown; parts: readonly unknown[] }) => Promise<void>; "permission.ask"?: (input: { type: string; pattern?: string | string[]; metadata: Record<string, unknown> }, output: { status: "ask" | "allow" | "deny" }) => Promise<void>; tool?: Record<string, unknown> }> } }
 
 let cachedTransform: ((input: unknown, output: TestOutput) => Promise<void>) | null = null
 let cachedCompaction: ((input: unknown, output: CompactionOutput) => Promise<void>) | null = null
 const initPromise = (async () => {
   registerConfigManagerMock()
   const mod = (await import(INDEX_TEST_MODULE_URL)) as PluginModule
-  const pluginResult = await mod.default({})
+  const pluginResult = await mod.default.server({})
   const transform = pluginResult["experimental.chat.system.transform"]
   const compaction = pluginResult["experimental.session.compacting"]
   if (!transform) {
@@ -307,7 +307,7 @@ describe("Wunderkind plugin transform", () => {
   it("registers a bounded durable artifact writer tool", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
 
     expect(pluginResult.tool).toBeDefined()
     expect(Object.keys(pluginResult.tool ?? {})).toContain("wunderkind_write_artifact")
@@ -316,7 +316,7 @@ describe("Wunderkind plugin transform", () => {
   it("writes durable artifacts without routing through generic write/edit permission asks", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const durableArtifactTool = pluginResult.tool?.["wunderkind_write_artifact"] as
       | {
           execute?: (
@@ -375,7 +375,7 @@ describe("Wunderkind plugin transform", () => {
   it("supports evidence writes through the durable artifact tool", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const durableArtifactTool = pluginResult.tool?.["wunderkind_write_artifact"] as
       | {
           execute?: (
@@ -435,7 +435,7 @@ describe("Wunderkind plugin transform", () => {
   it("exposes the currently adopted plugin hook surface", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
 
     expect(typeof pluginResult["permission.ask"]).toBe("function")
     expect(typeof pluginResult["experimental.chat.system.transform"]).toBe("function")
@@ -450,7 +450,7 @@ describe("Wunderkind plugin transform", () => {
   it("preserves background-task continuity in compaction context", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const hook = pluginResult["experimental.session.compacting"]
     if (!hook) {
       throw new Error("Expected experimental.session.compacting hook")
@@ -470,7 +470,7 @@ describe("Wunderkind plugin transform", () => {
       promptOptimizationMode: "active",
     }))
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const transform = pluginResult["experimental.chat.system.transform"]
     if (!transform) {
       throw new Error("Expected experimental.chat.system.transform to exist")
@@ -943,7 +943,7 @@ describe("Wunderkind plugin transform", () => {
       promptOptimizationByteBudget: 1,
     }))
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const hook = pluginResult["experimental.session.compacting"]
     if (!hook) {
       throw new Error("Expected experimental.session.compacting hook")
@@ -1289,7 +1289,7 @@ describe("Wunderkind plugin transform", () => {
   it("denies shell-based file mutation for non-fullstack retained agents", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const hook = pluginResult["permission.ask"]
     if (!hook) {
       throw new Error("Expected permission.ask hook")
@@ -1311,7 +1311,7 @@ describe("Wunderkind plugin transform", () => {
   it("does not deny shell access for fullstack-wunderkind through the retained-agent hook", async () => {
     registerConfigManagerMock()
     const mod = (await import(new URL("src/index.ts", `file://${PROJECT_ROOT}`).href)) as PluginModule
-    const pluginResult = await mod.default({})
+    const pluginResult = await mod.default.server({})
     const hook = pluginResult["permission.ask"]
     if (!hook) {
       throw new Error("Expected permission.ask hook")

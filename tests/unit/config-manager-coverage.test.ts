@@ -295,6 +295,30 @@ describe("config-manager coverage", () => {
     })
   })
 
+  it("preserves V2 options, V1 tuples and JSONC comments when managing registrations", async () => {
+    await withSandbox("dual-plugin", async (sandbox, mod) => {
+      for (const [key, other] of [["plugins", '{"package":"other","options":{"custom":1}}'], ["plugin", '["other",{"custom":1}]']] as const) {
+        const path = sandbox.projectOpenCodePath
+        const original = `{ // operator comment\n"${key}":[${other}], "model":"operator-choice"}`
+        writeFileSync(path, original)
+        expect(mod.addPluginToOpenCodeConfig("project").success).toBe(true)
+        expect(mod.detectCurrentConfig().projectInstalled).toBe(true)
+        const added = readFileSync(path, "utf8")
+        expect(added).toContain(other)
+        expect(added).toContain("// operator comment")
+        expect(mod.addPluginToOpenCodeConfig("project").success).toBe(true)
+        expect(readFileSync(path, "utf8")).toBe(added)
+        expect(mod.removePluginFromOpenCodeConfig("project").changed).toBe(true)
+        expect(readFileSync(path, "utf8")).toBe(original)
+      }
+      for (const value of ['{"plugin":[],"plugins":[]}', '{"plugins":{}}', '{"plugins": [']) {
+        writeFileSync(sandbox.projectOpenCodePath, value)
+        expect(mod.addPluginToOpenCodeConfig("project").success).toBe(false)
+        expect(readFileSync(sandbox.projectOpenCodePath, "utf8")).toBe(value)
+      }
+    })
+  })
+
   it("adds and removes project plugin registrations across key cases", async () => {
     await withSandbox("project-plugin", async (sandbox, mod) => {
       expect(mod.addPluginToOpenCodeConfig("project").success).toBe(true)

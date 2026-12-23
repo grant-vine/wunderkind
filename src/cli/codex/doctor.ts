@@ -9,6 +9,7 @@ import { resolveCodexPaths } from "./paths.js"
 import { resolveCodexProjectMarker } from "./project-marker.js"
 import { runCodex } from "./process.js"
 import { readCodexInstallState, requireCanonicalCodexInstallState, sha256File, type CodexInstallState } from "./state.js"
+import { withPolicyArchive } from "./policy-archive.js"
 import { resolvePolicyUpstream } from "./policy-upstream.js"
 import { PolicyTransactionError } from "./policy-transaction.js"
 
@@ -67,17 +68,17 @@ function latestKnownPluginVersion(value: unknown, pluginId: string): string | nu
 }
 
 function reviewedUpstreamCompatibility(version: string | undefined): ReviewedUpstreamCompatibility {
-  if (version === "5.1.29" || version === "5.1.44" || version === "5.1.51" || version === "5.1.70" || version === "5.1.72") return "supported"
+  if (version === "5.1.29" || version === "5.1.44" || version === "5.1.51" || version === "5.1.70" || version === "5.1.72" || version === "5.1.164") return "supported"
   if (version === undefined || isCompatibleLazyCodexVersion(version)) return "unverified"
   return "incompatible"
 }
 
-function policyRepairTrust(version: string | undefined): CodexDoctorReport["core"]["policyRepairTrust"] {
+function policyRepairTrust(version: string | undefined, sourceRoot?: string): CodexDoctorReport["core"]["policyRepairTrust"] {
   if (version === undefined) return { status: "held", reason: "LazyCodex version is unavailable" }
   try {
-    const upstream = resolvePolicyUpstream()
+    const upstream = resolvePolicyUpstream(sourceRoot)
     if (upstream.version !== version) return { status: "held", reason: "Installed LazyCodex version does not match the locally verified artifact graph" }
-    return { status: "verified", reason: "Exact installed LazyCodex artifact graph is verified; doctor did not stage or apply policy repair" }
+    return { status: "verified", reason: "Exact LazyCodex source graph verified for the installed version" }
   } catch (error) {
     if (error instanceof PolicyTransactionError) return { status: "held", reason: error.message }
     if (error instanceof SyntaxError) return { status: "held", reason: "LazyCodex artifact metadata is invalid" }
@@ -188,12 +189,11 @@ function remediationFor(
   else if (agentStatuses.some((status) => status === "stale-owned" || status === "modified-unowned")) remediation.push("Restore modified Wunderkind agent files from a trusted package copy before running `wunderkind codex upgrade`.")
 
   if (pluginManifest !== "current" || Object.values(skills).some((status) => status === "missing" || status === "modified")) remediation.push("Restore modified Wunderkind payload files from a trusted package copy, then rerun `wunderkind codex doctor`.")
-  if (modelPolicy.status === "drifted") remediation.push("Run `wunderkind codex doctor --apply-model-policy` to write the local GPT-6 Sol/Luna policy, then rerun `wunderkind codex doctor`.")
   if (modelPolicy.status === "unsafe") remediation.push("Resolve the non-regular Codex model-policy file before applying the local GPT-6 Sol/Luna policy.")
   return remediation
 }
 
-export function getCodexDoctorReport(options: CodexDoctorOptions = {}): CodexDoctorReport {
+export function getCodexDoctorReport(options: CodexDoctorOptions = {}, sourceRoot?: string): CodexDoctorReport {
   const paths = resolveCodexPaths()
   const modelPolicy = inspectCodexModelPolicy(paths)
   let state: CodexInstallState | undefined
@@ -231,13 +231,31 @@ export function getCodexDoctorReport(options: CodexDoctorOptions = {}): CodexDoc
   }
   const healthy = stateStatus === "present" && state?.packageVersion === currentPackageVersion && codex.status === "enabled" && lazyCodex.status === "enabled" && isCompatibleLazyCodexVersion(lazyCodex.version) && plugin.status === "enabled" && plugin.version === state?.plugin.version && marketplace.status === "enabled" && Object.values(agents).every((status) => status === "current") && pluginManifest === "current" && Object.values(skills).every((status) => status === "current")
   const remediation = remediationFor(stateStatus, codex, lazyCodex, marketplace, plugin, agents, pluginManifest, skills, state?.plugin.version, currentPackageVersion, modelPolicy)
-  return { schemaVersion: 1, core: { healthy, state: stateStatus, codex, lazyCodex, marketplace, plugin, agents, pluginManifest, skills, projectBootstrap, versions: { loaded: plugin.version, packaged: currentPackageVersion, latestKnown: latestKnownPluginVersion(wunderkindPlugins, `${CODEX_CAPABILITY_MANIFEST.plugin.id}@${CODEX_CAPABILITY_MANIFEST.marketplace.id}`) }, catalogOwnership, reviewedUpstreamCompatibility: reviewedUpstreamCompatibility(lazyCodex.version), policyRepairTrust: policyRepairTrust(lazyCodex.version), modelPolicyStatus: modelPolicy.status }, optional, modelPolicy, remediation, ...(options.verbose ? { paths: { codexHome: paths.codexHome, ownershipRoot: paths.ownershipRoot } } : {}) }
+  const trust = policyRepairTrust(lazyCodex.version, sourceRoot)
+  const actions = [...remediation]
+  if (modelPolicy.status === "drifted") {
+    if (process.platform === "win32") actions.push("Keep live model-policy repair on hold pending native Windows acceptance.")
+    else if (trust.status === "held") actions.push("Policy repair held. Verify a reviewed source matching the installed LazyCodex version before repair.")
+    else actions.push("Review your overrides before explicitly running `wunderkind codex doctor --apply-model-policy`.")
+  }
+  return { schemaVersion: 1, core: { healthy, state: stateStatus, codex, lazyCodex, marketplace, plugin, agents, pluginManifest, skills, projectBootstrap, versions: { loaded: plugin.version, packaged: currentPackageVersion, latestKnown: latestKnownPluginVersion(wunderkindPlugins, `${CODEX_CAPABILITY_MANIFEST.plugin.id}@${CODEX_CAPABILITY_MANIFEST.marketplace.id}`) }, catalogOwnership, reviewedUpstreamCompatibility: reviewedUpstreamCompatibility(lazyCodex.version), policyRepairTrust: trust, modelPolicyStatus: modelPolicy.status }, optional, modelPolicy, remediation: actions, ...(options.verbose ? { paths: { codexHome: paths.codexHome, ownershipRoot: paths.ownershipRoot } } : {}) }
 }
 
 export function runCodexDoctor(options: CodexDoctorOptions = {}): number {
   if (options.resetModelPolicy === true && options.applyModelPolicy !== true) throw new Error("--reset-model-policy requires --apply-model-policy")
-  if (options.applyModelPolicy === true) applyCodexModelPolicy(resolveCodexPaths(), options.resetModelPolicy === true ? { resetManagedKeys: true } : {})
-  const report = getCodexDoctorReport(options)
+  const report = withPolicyArchive(process.env.WUNDERKIND_POLICY_ARCHIVE, (sourceRoot) => {
+    if (options.applyModelPolicy === true) {
+      const result = runCodex(["plugin", "list", "--marketplace", "sisyphuslabs", "--json"])
+      const plugin = pluginHealth(result.status === 0 ? parsedJson(result.stdout) : undefined, CODEX_CAPABILITY_MANIFEST.lazyCodex.pluginId)
+      if (plugin.status !== "enabled" || !plugin.version) throw new PolicyTransactionError("Policy repair requires an enabled, identified LazyCodex installation")
+      applyCodexModelPolicy(resolveCodexPaths(), {
+        expectedVersion: plugin.version,
+        ...(sourceRoot === undefined ? {} : { sourceRoot }),
+        ...(options.resetModelPolicy === true ? { resetManagedKeys: true } : {}),
+      })
+    }
+    return getCodexDoctorReport(options, sourceRoot)
+  })
   if (options.json === true) console.log(JSON.stringify(report))
   else {
     console.log(`Codex core health: ${report.core.healthy ? "healthy" : "needs attention"}`)

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { policyManifestRoles } from "./policy-manifest.js"
 import { policyTrace } from "./policy-trace.js"
 import { spawnSync } from "node:child_process"
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { sha256Bytes } from "./state.js"
-import { policySnapshot, PolicyTransactionError } from "./policy-transaction.js"
+import { policySnapshot, PolicyTransactionError, safePolicyPath } from "./policy-transaction.js"
 import { CODEX_POLICY_ROLES } from "./policy-overrides.js"
 import { withoutPolicySettings } from "./policy-toml.js"
 export interface PolicyUpstream { readonly root: string; readonly version: string; readonly bundle: string; readonly artifacts: Readonly<Record<string, string>>; readonly roles: ReadonlyMap<string, string>; readonly roleContent: ReadonlyMap<string, string> }
@@ -31,6 +32,28 @@ const TRUSTED_ARTIFACTS: Readonly<Record<string, string>> = {
   "packages/omo-codex/plugin/components/ultrawork/agents/plan.toml": "931a12b363de8915d3aabae7352b6ecbef95cb1ecc93628e38a3e48d34606c8b",
 }
 const TRUSTED_RELEASES: Readonly<Record<string, { readonly artifacts: Readonly<Record<string, string>> }>> = {
+  "5.1.164": { artifacts: {
+    "packages/omo-codex/plugin/components/ultrawork/agents/explorer.toml": "04975b93ace68fa5442ae715e46533a4e3decaf8d56591b5ded62603024ebfb4",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-clone-fidelity-reviewer.toml": "fd858f86e0eb916f08987d3f6fa3c709130c7c59d9ca85484e49f40818b1f5f3",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-code-reviewer.toml": "d6d78f130d7528c3e02f303f650522e74ca4ed8114121632e5fe28d672be881c",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-gate-reviewer.toml": "6aa7f79f75e038c5261899bba5780ac09aeadabf5fa55d714e27c57086addac5",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-qa-executor.toml": "84f059773d529499445b36cb40a8b494e267468c0bf979bdb4777de4d26263ab",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-worker-high.toml": "c5705026b8edc3e3d1e7f43956cc22e3322c77064403f70a092db9d6dbf0ce48",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-worker-low.toml": "6efb6167519c43e6e143ad01ec070916d7b7a74db18143da99dc79c517a3eff8",
+    "packages/omo-codex/plugin/components/ultrawork/agents/lazycodex-worker-medium.toml": "c8b67a7733fbe21434a82ae642388490f0b4235a7418f13f08887c39f2159778",
+    "packages/omo-codex/plugin/components/ultrawork/agents/librarian.toml": "8ad6aa534bc942e0d4acd43c16aab56f47ed8a90610f3459dc8a70d977d91cd7",
+    "packages/omo-codex/plugin/components/ultrawork/agents/metis.toml": "767067cd12bb0c40d24b5e92aaf5b67d1f2005d79c7278070b381980399df0ae",
+    "packages/omo-codex/plugin/components/ultrawork/agents/momus.toml": "a4ef39d8446b934dc2e23c472b0944a97d4b645c80c81ccaad0b28cc1f848a08",
+    "packages/omo-codex/plugin/components/ultrawork/agents/plan.toml": "c437fec54ae9b45b74360ae82d88b0ad5a8ac21c6e79b7aca340400173e8d753",
+    "packages/omo-codex/plugin/package.json": "83aec8af945eecac2b77f0a70c6160c24f7356a08dee4d691ac429110da4e15c",
+    "packages/omo-codex/plugin/scripts/canonical-ultrawork-directive.mjs": "0012747bc4c5d0e3e6d586fc07c671383f0f27058269a5f96948de75c66c301f",
+    "packages/omo-codex/plugin/scripts/entry-guard.mjs": "223f4c59fdf618020589eb57a488ee2cf9e6609875bc60cea16529ce817eab7e",
+    "packages/omo-codex/plugin/scripts/sync-skills.mjs": "af43bd52ef779eeca8e369559624bdeab40853c1f75061cc940dade534c6227d",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs": "9471d901a35e0bd9a0db7de9160e367080d108cf9bba02e7b09bbcfc222f7318",
+    "packages/shared-skills/index.mjs": "aa2575ec78c67303e13773ce110808e2429f124ecf565ae00b8823711741006a",
+    "packages/shared-skills/package.json": "16f67075c7c3b9ef10690eba5ea33c610607580d545b6b6f073bf997e933a552",
+    "packages/shared-skills/skill-source-filter.mjs": "ac24fc4267c4155e848aa518b38e9d7ff9776ef38758273ae0de12031430a8e2",
+  } },
   "5.1.72": { artifacts: {
     ...TRUSTED_ARTIFACTS,
     "packages/omo-codex/scripts/install-dist/install-local.mjs": "b6efc87b061e0be0e901f9aa7042fc489fc834d269295bc72c39dc22695a055e",
@@ -75,14 +98,37 @@ const TRUSTED_RELEASES: Readonly<Record<string, { readonly artifacts: Readonly<R
   } },
 }
 export function __setPolicyUpstreamRootForTests(root: string | undefined): void { rootForTests = root }
-export function resolvePolicyUpstream(): PolicyUpstream {
-  const root = rootForTests ?? resolve(dirname(fileURLToPath(import.meta.resolve("oh-my-openagent"))), "..")
+function installedSource(): string {
+  try {
+    const entry = fileURLToPath(import.meta.resolve("oh-my-openagent"))
+    const directory = dirname(entry)
+    // 5.1.164 moved the implementation into the wrapper's exact dependency.
+    if (existsSync(join(directory, "package.json"))) {
+      const wrapper = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
+      if (wrapper.name !== "oh-my-openagent" || wrapper.version !== "5.1.164" || wrapper.dependencies?.["oh-my-opencode"] !== wrapper.version) {
+        throw new PolicyTransactionError("Unreviewed OMO wrapper")
+      }
+      const implementation = createRequire(entry).resolve("oh-my-opencode/package.json")
+      const manifest = JSON.parse(readFileSync(implementation, "utf8"))
+      if (manifest.name !== "oh-my-opencode" || manifest.version !== wrapper.version) {
+        throw new PolicyTransactionError("Mismatched OMO wrapper implementation")
+      }
+      return dirname(implementation)
+    }
+    return resolve(directory, "..")
+  } catch (error) {
+    if (error instanceof PolicyTransactionError) throw error
+    throw new PolicyTransactionError("Supply the reviewed matching npm tarball via WUNDERKIND_POLICY_ARCHIVE for offline policy verification")
+  }
+}
+export function resolvePolicyUpstream(sourceRoot?: string): PolicyUpstream {
+  const root = sourceRoot ?? rootForTests ?? installedSource()
   const bundle = join(root, "packages/omo-codex/scripts/install-dist/install-local.mjs")
   if (!existsSync(bundle)) throw new PolicyTransactionError("Supported LazyCodex installer bundle is unavailable; install the reviewed oh-my-openagent distribution before policy repair")
   const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   const version = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "version") : undefined
   const trusted = typeof version === "string" ? TRUSTED_RELEASES[version] : undefined
-  if (trusted === undefined) throw new PolicyTransactionError("Model policy requires a reviewed LazyCodex installer")
+  if (trusted === undefined || !Object.hasOwn(TRUSTED_RELEASES, version)) throw new PolicyTransactionError("Model policy requires a reviewed LazyCodex installer")
   for (const [relative, digest] of Object.entries(trusted.artifacts)) {
     const snapshot = policySnapshot(join(root, relative))
     if (snapshot.digest !== digest) throw new PolicyTransactionError(`Untrusted policy synchronization executable: ${relative}`)
@@ -93,11 +139,13 @@ export function resolvePolicyUpstream(): PolicyUpstream {
   if (typeof exports !== "object" || exports === null || JSON.stringify(Reflect.get(exports, ".")) !== JSON.stringify({ types: "./index.d.ts", import: "./index.mjs" }) || JSON.stringify(Reflect.get(exports, "./skill-source-filter")) !== JSON.stringify({ types: "./skill-source-filter.d.ts", import: "./skill-source-filter.mjs" })) throw new PolicyTransactionError("Unsupported shared-skills exports")
   const roles = new Map<string, string>(); const roleContent = new Map<string, string>(); const components = join(root, "packages/omo-codex/plugin/components")
   for (const component of readdirSync(components, { withFileTypes: true })) {
+    if (component.isSymbolicLink()) throw new PolicyTransactionError("Linked policy component")
     if (!component.isDirectory()) continue
     const directory = join(components, component.name, "agents")
+    safePolicyPath(join(directory, ".path-probe"))
     if (!existsSync(directory)) continue
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith(".toml")) continue
+      if (!entry.isFile() || !entry.name.endsWith(".toml")) throw new PolicyTransactionError("Unexpected bundled role entry")
       const id = entry.name.slice(0, -5)
       if (roles.has(id)) throw new PolicyTransactionError(`Duplicate bundled role: ${id}`)
       const path = join(directory, entry.name); const snapshot = policySnapshot(path); const relative = `packages/omo-codex/plugin/components/${component.name}/agents/${entry.name}`

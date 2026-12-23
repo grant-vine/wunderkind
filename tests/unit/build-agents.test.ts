@@ -80,7 +80,8 @@ describe("build-agents script", () => {
     const fullstack = renderAgentMarkdown("fullstack-wunderkind")
 
     expect(marketing).toContain("---\ndescription: >")
-    expect(marketing).toContain(`wunderkind_version: "${PACKAGE_VERSION}"`)
+    expect(marketing).toContain(`# wunderkind_version: "${PACKAGE_VERSION}"`)
+    expect(parse(marketing.split("---")[1]!)).not.toHaveProperty("wunderkind_version")
     expect(marketing).toContain("mode: all")
     expect(marketing).toContain("# Marketing Wunderkind — Soul")
     expect(marketing).toContain("## SOUL Maintenance (.wunderkind/souls/)")

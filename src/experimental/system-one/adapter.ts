@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 
 import { TypeSafeClient, type Fetch, type SystemOneRequest as TypeSafeSystemOneRequest } from "@typesafe-ai/sdk"
+import { sdkReadableResponse } from "./response-compat.js"
 
 const KEV_MODEL = "kev-latest" as const
 const KEV_MODEL_ID = "jaredpalmer/kev-4b" as const
@@ -44,8 +45,8 @@ export type SystemOneAdapterResult = { readonly kind: "answer"; readonly request
 
 const SDK_TRANSPORT_REQUEST = {
   model: KEV_MODEL,
-  state: null,
-  questions: { transport: { type: "noul" } },
+  state: {},
+  questions: { transport: { type: "noul", instructions: "transport placeholder" } },
 } satisfies TypeSafeSystemOneRequest
 
 class LocalTransportError extends Error {
@@ -242,7 +243,7 @@ function localOnlyFetch(endpoint: URL, request: SystemOneRequest): Fetch {
     if (requestUrl.protocol !== endpoint.protocol || requestUrl.hostname !== endpoint.hostname || requestUrl.port !== endpoint.port || requestUrl.pathname !== "/v1/systemone" || requestUrl.search.length > 0 || requestUrl.hash.length > 0 || requestUrl.username.length > 0 || requestUrl.password.length > 0) throw new LocalTransportError("endpoint")
     const response = await fetch(requestUrl, { ...init, body, redirect: "manual" })
     if (response.status >= 300 && response.status < 400) throw new LocalTransportError("redirect")
-    return response
+    return sdkReadableResponse(response)
   }
 }
 

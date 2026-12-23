@@ -739,6 +739,7 @@ codexProgram
   .option("--json", "Print the versioned machine-readable report")
   .option("-v, --verbose", "Include sanitized installation path detail")
   .option("--apply-model-policy", "Seed absent durable Sol/Luna keys and repair trusted managed roles; preserve operator overrides")
+  .addHelpText("after", "\nFor offline verification set WUNDERKIND_POLICY_ARCHIVE to the absolute path of a reviewed npm tarball matching installed LazyCodex. No automatic downloads. Live Windows repair remains on hold.")
   .option("--reset-model-policy", "Reclaim removed Wunderkind-managed keys (requires --apply-model-policy)")
   .action((opts: { json?: boolean | undefined; verbose?: boolean | undefined; applyModelPolicy?: boolean | undefined; resetModelPolicy?: boolean | undefined }) => runCodexCommand(
     () => runCodexDoctor({ json: opts.json === true, verbose: opts.verbose === true, applyModelPolicy: opts.applyModelPolicy === true, resetModelPolicy: opts.resetModelPolicy === true }),

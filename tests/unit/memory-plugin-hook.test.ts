@@ -24,10 +24,10 @@ const realConfigManager: RealConfigManagerModule = await import(REAL_CONFIG_MANA
 type SystemOutput = { system: string[] }
 
 type MemoryPluginModule = {
-  default: (input: unknown) => Promise<{
+  default: { server: (input: unknown) => Promise<{
     "chat.message"?: (input: { sessionID: string; messageID?: string }, output: { message: unknown; parts: readonly unknown[] }) => Promise<void>
     "experimental.chat.system.transform"?: (input: { sessionID?: string }, output: SystemOutput) => Promise<void>
-  }>
+  }> }
 }
 
 function readMemoryConfigOverride(): { readonly memory: object } | null {
@@ -68,10 +68,10 @@ function configureMemoryProject(project: string, memory: ResolvedMemoryConfig): 
   process.chdir(project)
 }
 
-async function loadMemoryPlugin(): Promise<Awaited<ReturnType<MemoryPluginModule["default"]>>> {
+async function loadMemoryPlugin(): Promise<Awaited<ReturnType<MemoryPluginModule["default"]["server"]>>> {
   registerConfigManagerMock()
   const mod = (await import(new URL(`src/index.ts?memory-plugin-hook=${Date.now()}`, `file://${PROJECT_ROOT}`).href)) as MemoryPluginModule
-  return mod.default({})
+  return mod.default.server({})
 }
 
 function cleanupMemoryProject(project: string): void {

@@ -1,9 +1,10 @@
+import { projectDirectory } from "../../project-scope.js"
 import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { parse as parseJsonc } from "jsonc-parser"
+import { applyEdits, createScanner, findNodeAtLocation, modify, parse as parseJsonc, parseTree, SyntaxKind, type ParseError } from "jsonc-parser"
 import { fileURLToPath } from "node:url"
 import {
   WUNDERKIND_CANONICAL_MANIFEST,
@@ -438,7 +439,7 @@ function resolveConfigManagerRuntimeContext(): { cwd: string; home: string } {
   const override = getConfigManagerPathOverride()
 
   return {
-    cwd: override?.cwd ?? process.cwd(),
+    cwd: override?.cwd ?? projectDirectory(),
     home: override?.home ?? homedir(),
   }
 }
@@ -499,7 +500,8 @@ export function __resetConfigManagerPathOverrideForTests(): void {
 }
 
 interface OpenCodeConfig {
-  plugin?: string[]
+  plugin?: unknown[]
+  plugins?: unknown[]
   [key: string]: unknown
 }
 
@@ -1122,7 +1124,7 @@ export function detectPluginVersionInfo(packageName: string): PluginVersionInfo 
   const configResolution = resolveOpenCodeConfigPath("global")
   const configPath = existsSync(configResolution.path) ? configResolution.path : null
   const config = configPath ? parseConfig(configPath) : null
-  const registeredEntry = findPluginEntry((config?.plugin ?? []) as string[], packageName)
+  const registeredEntry = findPluginEntry(pluginNames(config), packageName)
   const loaded = detectLoadedPackageVersion(packageName)
 
   return {
@@ -1150,8 +1152,8 @@ export function detectOmoVersionInfo(): PluginVersionInfo {
   const configPath = omoConfigResolution.path
   const omoConfig = configPath ? parseConfig(configPath) : null
   const openCodeConfig = existsSync(openCodeConfigResolution.path) ? parseConfig(openCodeConfigResolution.path) : null
-  const omoPlugins = (omoConfig?.plugin ?? []) as string[]
-  const openCodePlugins = (openCodeConfig?.plugin ?? []) as string[]
+  const omoPlugins = pluginNames(omoConfig)
+  const openCodePlugins = pluginNames(openCodeConfig)
   const plugins = omoPlugins.length > 0 ? omoPlugins : openCodePlugins
 
   const registeredCanonicalEntry = findPluginEntry(plugins, OMO_CANONICAL_PACKAGE_NAME)
@@ -1456,6 +1458,78 @@ function listLegacyGlobalProjectFields(source: Record<string, unknown>): Project
   return PROJECT_CONFIG_KEYS.filter((key) => key in source)
 }
 
+function pluginName(entry: unknown): string | undefined {
+  const value = Array.isArray(entry) ? entry[0]
+    : typeof entry === "object" && entry !== null ? Reflect.get(entry, "package") : entry
+  return typeof value === "string" ? value : undefined
+}
+
+function pluginNames(config: OpenCodeConfig | null): string[] {
+  return [config?.plugin, config?.plugins].flatMap((entries) =>
+    Array.isArray(entries) ? entries.flatMap((entry) => pluginName(entry) ?? []) : [])
+}
+
+// Only edit the registration node. Keep V1 tuples, V2 options, comments and
+// unrelated configuration intact. An ambiguous config needs operator review.
+function editRegistration(path: string, remove: boolean): boolean {
+  const stat = lstatSync(path)
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("Refusing to edit linked OpenCode configuration")
+  const original = readFileSync(path, "utf8")
+  const errors: ParseError[] = []
+  const tree = parseTree(original, errors, { allowTrailingComma: true })
+  const keys = tree?.children?.map((item) => item.children?.[0]?.value).filter((key) => key === "plugin" || key === "plugins") ?? []
+  if (errors.length || tree?.type !== "object" || keys.length > 1) throw new Error("Invalid or ambiguous OpenCode plugin configuration")
+  const key = keys[0] === "plugins" ? "plugins" : "plugin"
+  const config = parseJsonc(original) as OpenCodeConfig
+  const entries = keys.length ? config[key] : []
+  if (!Array.isArray(entries)) throw new Error("Invalid OpenCode plugin list")
+  const matches = entries.flatMap((entry, index) => {
+    const name = pluginName(entry)
+    return name && hasWunderkindPlugin([name]) ? [index] : []
+  })
+  let next = original
+  function edit(parts: (string | number)[], value: unknown): void {
+    next = applyEdits(next, modify(next, parts, value, {}))
+  }
+  if (remove) {
+    if (matches.length === 0) return false
+    if (matches.length === entries.length) edit([key], undefined)
+    else for (const index of matches.reverse()) {
+      // jsonc-parser's remove-last-item edit can leave a trailing quote in compact arrays.
+      const parsed = parseTree(next, [], { allowTrailingComma: true })
+      const list = parsed && findNodeAtLocation(parsed, [key])?.children
+      const item = list?.[index]
+      const previous = list?.[index - 1]
+      if (!item) throw new Error("Missing OpenCode plugin registration")
+      const scanner = createScanner(next, true)
+      scanner.setPosition(previous ? previous.offset + previous.length : item.offset + item.length)
+      if (scanner.scan() !== SyntaxKind.CommaToken) throw new Error("Invalid plugin separator")
+      next = applyEdits(next, [
+        { offset: item.offset, length: item.length, content: "" },
+        { offset: scanner.getTokenOffset(), length: 1, content: "" },
+      ])
+    }
+  } else if (matches.length === 0) {
+    if (keys.length) edit([key, -1], PACKAGE_NAME)
+    else edit([key], [PACKAGE_NAME])
+  } else {
+    for (const index of matches) {
+      const entry = entries[index]
+      const name = pluginName(entry)
+      if (name === "wunderkind" || name?.startsWith("wunderkind@")) {
+        const field = Array.isArray(entry) ? [0] : typeof entry === "object" ? ["package"] : []
+        edit([key, index, ...field], PACKAGE_NAME)
+      }
+    }
+  }
+  if (next === original) return false
+  const checked = parseJsonc(next, errors, { allowTrailingComma: true }) as OpenCodeConfig
+  if (errors.length || hasWunderkindPlugin(pluginNames(checked)) === remove) throw new Error("Invalid OpenCode registration edit")
+  if (readFileSync(path, "utf8") !== original) throw new Error("Concurrent OpenCode configuration edit")
+  writeFileSync(path, next)
+  return true
+}
+
 function hasWunderkindPlugin(plugins: readonly string[]): boolean {
   return plugins.some(
     (p) => p === PACKAGE_NAME || p === "wunderkind" || p.startsWith(`${PACKAGE_NAME}@`) || p.startsWith("wunderkind@"),
@@ -1477,8 +1551,8 @@ function detectRegistration(): {
   const projectConfig = existsSync(projectOpenCodeConfigPath) ? parseConfig(projectOpenCodeConfigPath) : null
   const globalConfig = existsSync(globalOpenCodeConfigPath) ? parseConfig(globalOpenCodeConfigPath) : null
 
-  const projectInstalled = hasWunderkindPlugin((projectConfig?.plugin ?? []) as string[])
-  const globalInstalled = hasWunderkindPlugin((globalConfig?.plugin ?? []) as string[])
+  const projectInstalled = hasWunderkindPlugin(pluginNames(projectConfig))
+  const globalInstalled = hasWunderkindPlugin(pluginNames(globalConfig))
 
   let registrationScope: InstallRegistrationScope = "none"
   if (projectInstalled && globalInstalled) {
@@ -1917,23 +1991,7 @@ export function addPluginToOpenCodeConfig(scope: InstallScope): ConfigMergeResul
       return { success: true, configPath: targetPath }
     }
 
-    const config = parseConfig(targetPath) ?? {}
-    const plugins = (config.plugin ?? []) as string[]
-    const already = hasWunderkindPlugin(plugins)
-
-    if (already) {
-      const idx = plugins.findIndex((p) => p === "wunderkind" || p.startsWith("wunderkind@"))
-      if (idx !== -1) {
-        plugins[idx] = PACKAGE_NAME
-        config.plugin = plugins
-        writeFileSync(targetPath, JSON.stringify(config, null, 2) + "\n")
-      }
-      return { success: true, configPath: targetPath }
-    }
-
-    plugins.push(PACKAGE_NAME)
-    config.plugin = plugins
-    writeFileSync(targetPath, JSON.stringify(config, null, 2) + "\n")
+    editRegistration(targetPath, false)
     return { success: true, configPath: targetPath }
   } catch (err) {
     return { success: false, configPath: targetPath, error: String(err) }
@@ -1963,35 +2021,11 @@ export function removePluginFromOpenCodeConfig(scope: InstallScope): ConfigMerge
       return { success: true, configPath: targetPath, changed: false }
     }
 
-    const config = parseConfig(targetPath)
-    if (!config) {
-      return { success: false, configPath: targetPath, error: "Invalid OpenCode config format" }
-    }
-
-    const plugins = (config.plugin ?? []) as string[]
-    if (plugins.length === 0) {
-      return { success: true, configPath: targetPath, changed: false }
-    }
-
-    const filtered = plugins.filter(
-      (p) => !(p === PACKAGE_NAME || p === "wunderkind" || p.startsWith(`${PACKAGE_NAME}@`) || p.startsWith("wunderkind@")),
-    )
-    if (filtered.length === plugins.length) {
-      return { success: true, configPath: targetPath, changed: false }
-    }
-
-    if (filtered.length === 0) {
-      delete config.plugin
-    } else {
-      config.plugin = filtered
-    }
-    writeFileSync(targetPath, JSON.stringify(config, null, 2) + "\n")
-
-     return { success: true, configPath: targetPath, changed: true }
-   } catch (err) {
-     return { success: false, configPath: targetPath, error: String(err) }
-   }
+    return { success: true, configPath: targetPath, changed: editRegistration(targetPath, true) }
+  } catch (err) {
+    return { success: false, configPath: targetPath, error: String(err) }
   }
+}
 
 export function getNativeAgentDir(): string {
   return resolveConfigManagerPaths().globalOpenCodeAgentsDir

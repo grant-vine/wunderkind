@@ -34,7 +34,8 @@ export function renderNativeAgentMarkdown(definition: WunderkindAgentDefinition)
     "---",
     "description: >",
     renderMultilineScalar(`${definition.roleLabel} — ${definition.summary}`),
-    ...(ownVersion ? [`${WUNDERKIND_AGENT_VERSION_FRONTMATTER_KEY}: "${ownVersion}"`] : []),
+    // OpenCode 2 forwards unknown YAML properties in the provider request body.
+    ...(ownVersion ? [`# ${WUNDERKIND_AGENT_VERSION_FRONTMATTER_KEY}: "${ownVersion}"`] : []),
     `mode: ${definition.factory.mode}`,
     `model: ${routing.model}`,
     `variant: ${routing.variant}`,

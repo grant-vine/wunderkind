@@ -41,7 +41,14 @@ Wunderkind `0.28.2` makes the no-Astra-by-default policy observable and repairab
 
 ## Current compatibility baseline
 
-The `0.28.14` release targets OpenCode plugin/SDK `1.19.6` and OMO/LazyCodex `5.1.72`, from published `0.28.13` at `fd19cfa5bfacd50bf8ff77f12ad6f840bc3f6927`. The public CLI floor remains Node `>=22.12.0` or Bun `1+`; validation uses Bun `1.4.4` and `@types/node` `26.6.6`. Ollama `0.40.16` is an optional local host tool, not a package dependency. Four retained specialists use GPT-6.1 Sol/high; marketing and creative direction use GPT-6.1 Terra/high and require a Responses-capable host route. Model catalog visibility does not prove request-path availability, quality, or benchmark performance. Sol/Luna category defaults remain in place and Astra stays operator opt-in. Review [the host upgrade and rollout runbook](docs/upgrading.md) before changing a consumer installation.
+The `0.29.0` release targets OpenCode `1.19.6` and `2.6.7` with OMO/LazyCodex `5.1.164`, from published `0.28.14` at `5dce54992d1660b1c7676862db71656a9782d939`. The public CLI floor remains Node `>=22.12.0` or Bun `1+`; current worktree validation uses Bun `1.4.4` and `@types/node` `26.6.12`. Ollama `0.40.16` is an optional local host tool, not a package dependency. Four retained specialists use GPT-6.1 Sol/high; marketing and creative direction use GPT-6.1 Terra/high and require a Responses-capable host route. Model catalog visibility does not prove request-path availability, quality, or benchmark performance. Sol/Luna category defaults remain in place and Astra stays operator opt-in. Review [the host upgrade and rollout runbook](docs/upgrading.md) before changing a consumer installation.
+
+## What's new in 0.29.0
+
+- OpenCode 1.19.6 loads the V1 `server` entry point. OpenCode 2.6.7 uses `setup`. Direct programmatic callers should use `plugin.server()`. V1 hosts before 1.18.29 lack object entry points.
+- OpenCode SDKs and OMO are development fixtures. The CLI no longer installs their dependency trees. Both hosts still require their own compatible installations.
+- Codex doctor can verify a separately supplied, exact source archive via `WUNDERKIND_POLICY_ARCHIVE`. For LazyCodex 5.1.164 use `oh-my-opencode@5.1.164`, the implementation behind the wrapper. On 5.1.70 or 5.1.72 use the matching `oh-my-openagent` archive. See [verification and recovery](https://github.com/grant-vine/wunderkind/blob/v0.29.0/docs/upgrading.md). Live Windows repair stays on hold.
+- The TDD and ubiquitous-language skills include updated guidance on boundary mocks and canonical terms. Existing companion installations remain user-owned.
 
 ## What's new in 0.28.14
 

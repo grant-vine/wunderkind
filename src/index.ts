@@ -1,7 +1,11 @@
+import type { ArtifactContext, OpenCodeContext } from "./opencode-context.js"
 import type { Plugin } from "@opencode-ai/plugin"
-import { tool } from "@opencode-ai/plugin/tool"
+import type { Plugin as V2 } from "@opencode/plugin"
+import { isAbsolute } from "node:path"
+import { inProject, projectDirectory } from "./project-scope.js"
+import { artifactDescription, artifactInput, executeArtifact } from "./artifact-tool.js"
 import { spawnSync } from "node:child_process"
-import { DURABLE_ARTIFACT_TOOL_NAME, writeDurableArtifact } from "./artifact-writer.js"
+import { DURABLE_ARTIFACT_TOOL_NAME } from "./artifact-writer.js"
 import {
   buildPromptOptimizationRuntimeReport,
   maybePersistPromptOptimizationRuntimeReport,
@@ -11,7 +15,6 @@ import {
 import { buildPromptOptimizationRuntimePublicPayload } from "./cli/prompt-optimization-runtime-public-payload.js"
 import { detectCurrentConfig, readWunderkindConfig } from "./cli/config-manager/index.js"
 import { MEMORY_AUTOMATIC_CAPTURE_CONTRACT } from "./cli/memory-contract.js"
-import { appendMemoryContextToSystem } from "./memory/hook-integration.js"
 import { createAutomaticCaptureAdapter } from "./memory/capture-adapter.js"
 import { memoryWorkerSocketPath } from "./memory/worker-socket.js"
 import { readMemoryQuery, rememberMemoryQuery } from "./memory/session-query.js"
@@ -59,8 +62,8 @@ function supportsAstGrepVersionProbe(binaryPath: string): boolean {
 }
 
 export function applyAstGrepMacOsEnvOverride(input?: {
-  readonly platform?: NodeJS.Platform
-  readonly env?: NodeJS.ProcessEnv
+  readonly platform?: string
+  readonly env?: Record<string, string | undefined>
   readonly resolveBinaryPath?: () => string | null
   readonly supportsVersionProbe?: (binaryPath: string) => boolean
 }): AstGrepEnvOverrideResult {
@@ -174,61 +177,38 @@ function textFromParts(parts: readonly unknown[]): string | null {
   return text === "" ? null : text
 }
 
-const WunderkindPlugin: Plugin = async (_input) => {
+async function server() {
   applyAstGrepMacOsEnvOverride()
 
   return {
     tool: {
-      [DURABLE_ARTIFACT_TOOL_NAME]: tool({
-        description:
-          "Append durable memory only inside protected Wunderkind lanes such as .omo/notepads or .omo/evidence. Use normal Write/Edit for ordinary repo files, docs-output, DESIGN.md, Stitch files, and planning files.",
-        args: {
-          relativePath: tool.schema.string().min(1),
-          content: tool.schema.string(),
+      [DURABLE_ARTIFACT_TOOL_NAME]: {
+        description: artifactDescription,
+        args: artifactInput.shape,
+        async execute(args: unknown, context: ArtifactContext) {
+          const { title, metadata, content } = executeArtifact(args, context.directory)
+          context.metadata({ title, metadata })
+          return content
         },
-        async execute(args, context) {
-          const wunderkindConfig = readWunderkindConfig()
-          const durableArtifactOptions =
-            typeof wunderkindConfig?.docsPath === "string"
-              ? { docsPath: wunderkindConfig.docsPath }
-              : undefined
-
-          const result = writeDurableArtifact(
-            {
-              relativePath: args.relativePath,
-              content: args.content,
-            },
-            context.directory,
-            durableArtifactOptions,
-          )
-          context.metadata({
-            title: `Durable artifact written: ${result.relativePath}`,
-            metadata: {
-              path: result.relativePath,
-              created: result.created,
-              mode: "append",
-            },
-          })
-
-          return `Durable artifact written to ${result.relativePath}`
-        },
-      }),
+      },
     },
-    "permission.ask": async (input, output) => {
+    "permission.ask": async (input: { type: string; pattern?: string | string[]; metadata: Record<string, unknown> }, output: { status: string }) => {
       if (input.type === "bash" && shouldDenyShellMutation(input.pattern, input.metadata)) {
         output.status = "deny"
       }
     },
-    "experimental.session.compacting": async (_input, output) => {
+    "experimental.session.compacting": async (_input: { sessionID: string }, output: { context: string[] }) => {
       const wunderkindConfig = readWunderkindConfig()
-      const compactionResult = buildCompactionContextResult(wunderkindConfig)
+      const compactionResult = buildCompactionContextResult(wunderkindConfig, projectDirectory())
       output.context.push(...compactionResult.context)
 
       const memory = detectCurrentConfig()
-      if (memory.memoryConfigError === undefined && memory.memory?.enabled && memory.memory.injectionEnabled) {
+      if (memory.memoryConfigError === undefined && memory.memory?.enabled && memory.memory.injectionEnabled && process.versions.bun) {
+        const { appendMemoryContextToSystem } = await import("./memory/hook-integration.js")
         output.context.push(...appendMemoryContextToSystem({
           system: output.context,
           enabled: true,
+          projectRoot: projectDirectory(),
           query: readMemoryQuery(_input.sessionID),
         }).slice(output.context.length))
       }
@@ -244,6 +224,7 @@ const WunderkindPlugin: Plugin = async (_input) => {
         promptOptimizationByteBudget: wunderkindConfig?.promptOptimizationByteBudget,
       })
       maybePersistPromptOptimizationRuntimeReport({
+        cwd: projectDirectory(),
         reportingMode: wunderkindConfig?.promptOptimizationReportingMode,
         report: runtimeReport,
       })
@@ -253,7 +234,7 @@ const WunderkindPlugin: Plugin = async (_input) => {
         output,
       )
     },
-    "experimental.chat.system.transform": async (_input, output) => {
+    "experimental.chat.system.transform": async (_input: { sessionID?: string }, output: { system: string[] }) => {
       const wunderkindConfig = readWunderkindConfig()
       const v4UserPromptOptimizationSurface = buildV4UserPromptOptimizationSurface(_input, {
         promptOptimizationEnabled: wunderkindConfig?.promptOptimizationEnabled,
@@ -261,15 +242,18 @@ const WunderkindPlugin: Plugin = async (_input) => {
       })
       const transformResult = applyWunderkindSystemTransform({
         system: output.system,
+        cwd: projectDirectory(),
         wunderkindConfig,
         v4UserPromptOptimizationSurface,
       })
 
       const memory = detectCurrentConfig()
-      if (memory.memoryConfigError === undefined && memory.memory?.enabled && memory.memory.injectionEnabled) {
+      if (memory.memoryConfigError === undefined && memory.memory?.enabled && memory.memory.injectionEnabled && process.versions.bun) {
+        const { appendMemoryContextToSystem } = await import("./memory/hook-integration.js")
         output.system.push(...appendMemoryContextToSystem({
           system: output.system,
           enabled: true,
+          projectRoot: projectDirectory(),
           query: readMemoryQuery(_input.sessionID),
         }).slice(output.system.length))
       }
@@ -288,6 +272,7 @@ const WunderkindPlugin: Plugin = async (_input) => {
         promptOptimizationByteBudget: wunderkindConfig?.promptOptimizationByteBudget,
       })
       maybePersistPromptOptimizationRuntimeReport({
+        cwd: projectDirectory(),
         reportingMode: wunderkindConfig?.promptOptimizationReportingMode,
         report: runtimeReport,
       })
@@ -297,7 +282,7 @@ const WunderkindPlugin: Plugin = async (_input) => {
         output,
       )
     },
-    "chat.message": async (input, output) => {
+    "chat.message": async (input: { sessionID: string; messageID?: string }, output: { parts: readonly unknown[] }) => {
       const memory = detectCurrentConfig()
       if (memory.memoryConfigError !== undefined || !memory.memory?.enabled) return
       const excerpt = textFromParts(output.parts)
@@ -307,7 +292,7 @@ const WunderkindPlugin: Plugin = async (_input) => {
       const capture = createAutomaticCaptureAdapter({
         enabled: true,
         declaredHook: MEMORY_AUTOMATIC_CAPTURE_CONTRACT.mode,
-        socketPath: memoryWorkerSocketPath(process.cwd()),
+        socketPath: memoryWorkerSocketPath(projectDirectory()),
         enqueueTimeoutMs: memory.memory.extraction.ollama.enqueueTimeoutMs,
       })
       await capture.capture({
@@ -321,4 +306,58 @@ const WunderkindPlugin: Plugin = async (_input) => {
   }
 }
 
+async function setup(ctx: OpenCodeContext) {
+  const hooks = await server()
+  async function withSession<T>(sessionID: string, run: () => T): Promise<T> {
+    const session = await ctx.session.get({ sessionID })
+    const directory = session.location.directory
+    if (!isAbsolute(directory)) throw new Error("OpenCode session has no absolute project directory")
+    return inProject(directory, run)
+  }
+
+  await ctx.tool.transform((editor) => {
+    editor.add({
+      name: DURABLE_ARTIFACT_TOOL_NAME,
+      description: artifactDescription,
+      input: {
+        type: "object",
+        properties: { relativePath: { type: "string", minLength: 1 }, content: { type: "string" } },
+        required: ["relativePath", "content"],
+        additionalProperties: false,
+      },
+      async execute(input, context) {
+        return withSession(context.sessionID, () => {
+          const { content, metadata } = executeArtifact(input, projectDirectory())
+          return { content, metadata }
+        })
+      },
+    })
+  })
+  await ctx.permission.hook("evaluate", (event) => {
+    const metadata = { ...event.metadata }
+    if (event.agent) metadata.agent = event.agent.replace(/^wunderkind:/u, "")
+    if ((event.action === "bash" || event.action === "shell") && shouldDenyShellMutation([...event.resources], metadata)) {
+      event.effect = "deny"
+    }
+  })
+  await ctx.session.hook("context", async (event) => {
+    const system = event.system.map((part) => part.text)
+    const initial = system.length
+    const input = { sessionID: event.sessionID, modelId: event.model.id, messages: event.messages }
+    await withSession(event.sessionID, () => hooks["experimental.chat.system.transform"](input, { system }))
+    for (const text of system.slice(initial)) event.system.push({ type: "text", text })
+    if (input.messages !== event.messages) event.messages = input.messages
+  })
+  await ctx.session.hook("compaction", async (event) => {
+    const context: string[] = []
+    const input = { sessionID: event.sessionID, modelId: event.model.id }
+    await withSession(event.sessionID, () => hooks["experimental.session.compacting"](input, { context }))
+    for (const text of context) event.system.push({ type: "text", text })
+  })
+  await ctx.session.hook("prompt", async (event) => {
+    await withSession(event.sessionID, () => hooks["chat.message"](event, { parts: [{ text: event.prompt.text }] }))
+  })
+}
+
+const WunderkindPlugin = { id: "wunderkind", server, setup } satisfies V2.Plugin & { server: Plugin }
 export { WunderkindPlugin as default }

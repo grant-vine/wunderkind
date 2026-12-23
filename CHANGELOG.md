@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+- Add OpenCode 2.6.7 alongside 1.19.6, scoped project hooks and registration edits that preserve V1 tuples and V2 options.
+- Move host dependencies out of the runtime graph, validate packed npm and Bun installations, and preserve the V1 tool schema with Zod 4.6.7.
+- Verify the 5.1.164 LazyCodex implementation and previous reviewed archives separately. Preserve explicit model overrides. Native Windows acceptance remains pending.
+- Refresh the TypeSafe adapter, TypeScript toolchain, TDD and glossary guidance.
+
 ## 0.28.2
 
 - add `wunderkind codex doctor` model-policy inspection that identifies Astra assignments and Sol/Luna drift without mutating user configuration

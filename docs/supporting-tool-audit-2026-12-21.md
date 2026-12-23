@@ -1,0 +1,35 @@
+# Supporting-tool audit: 21 December 2026
+
+The audit below records the investigation against Wunderkind 0.28.14. The following results supersede the earlier prototype findings.
+
+## Release validation for 0.29.0 on 23 December 2026
+
+- The host SDKs and OMO are development fixtures. A clean install of the packed plugin no longer inherits their dependency trees. Bun reported zero advisories for the development graph. Fresh npm and Bun consumers reported zero advisories and passed the CLI and plugin checks.
+- With isolated host settings, OpenCode 1.19.6 exposed the required path with `minLength: 1`. OpenCode 2.6.7 loaded Wunderkind alongside OMO 5.1.164 and reported four Sol and two Terra specialists. No generated version marker appeared in extra request bodies. Neither probe ran inference.
+- The policy check verifies the 5.1.164 implementation archive separately from the wrapper. The packed CLI passed disposable macOS checks for 5.1.70, 5.1.72 and 5.1.164 with simulated host discovery. For other versions or changed artifacts, repair stays on hold. See [upgrade instructions](upgrading.md) for source selection.
+- Native Windows acceptance is still pending. Keep live Windows policy repair on hold until the [Windows gate](windows-policy-gate.md) passes. No live host upgrades or policy changes were performed.
+
+## Adopted in the worktree
+
+- TypeScript 7.1.2 and `@types/node` 26.6.12 replace 7.0.2 and 26.6.6. The public Node and Bun runtime floors are unchanged.
+- The Wunderkind TDD skill now asks authors to ground boundary mocks in independent dependency evidence. The glossary skill encourages clear relationships between canonical terms. These are Wunderkind-native adaptations; existing third-party companion skills are not overwritten. The comparison used Matt Pocock's [`5863806`](https://github.com/mattpocock/skills/tree/5863806dd4e15c63174bee4e7515a4256792ecfa) to [`6634aff`](https://github.com/mattpocock/skills/tree/6634aff3416b6cd9cc6ac825ab68349096ff35eb) revisions.
+- `bun audit fix` updated compatible transitive dependencies in the lockfile. The registry audit fell from 31 to 21 advisories; this is a dependency inventory, not an assessment of reachable exploit paths.
+- `@typesafe-ai/sdk` 0.7.0 initially failed local tests because its stricter validation rejects the adapter placeholder and Bun marks the native response body as used. A valid placeholder and a JavaScript response stream restore all 15 local adapter scenarios on Bun 1.4.4 and 1.5.0; a local HTTP fixture also passed on Node 26.12.1. The adapter remains experimental and disabled. No remote inference was called. The [upstream Bun issue](https://github.com/oven-sh/bun/issues/45306) tracks the response-body behavior.
+
+## Held pending compatibility work
+
+- OpenCode 2.6.6 publishes its new `@opencode/plugin` and `@opencode/sdk` packages separately from the 1.19.6 `@opencode-ai` packages. The [upstream migration guide](https://opencode.ai/docs/build/plugins/migrate-v1/) says V1 plugin implementations must be ported; Wunderkind's current V1 entry point is not a V2 implementation. Do not upgrade the host in place on the strength of this audit.
+- Stable `oh-my-openagent` 5.1.164 is a wrapper around `oh-my-opencode` 5.1.164. In an isolated copy, Wunderkind compiled and built with it, but the existing policy-repair test failed because the wrapper does not contain the reviewed installer at its previous path. All 12 role files differ from 5.1.72 and the new catalog names GPT-6.3 Astra as default, verifier and worker. The new executable graph, role provenance, override behavior and native Windows gate require independent review; no new trust is granted. Source: [OMO 5.1.164 release](https://github.com/code-yeongyu/oh-my-openagent/releases/tag/v5.1.164). The separate LazyCodex 5.1.172 GitHub release is newer than npm's stable 5.1.164 and was not treated as the stable npm target.
+- Matt's current companion source changes the ADR reference to delete superseded decisions. Wunderkind has not adopted that destructive guidance. Its missing-only repair remains pinned to the previously reviewed commit; existing companions remain user-owned. The upstream Vercel and Supabase skill repositories were checked separately; no third-party skill files are bundled or overwritten by this update.
+- The remaining audit reports two critical, thirteen high, five moderate and one low advisory. Patched versions for dependencies including `cross-spawn`, `seroval`, `toml` and `zod` conflict with upstream dependency ranges or exact pins. A forced override needs targeted compatibility and native Windows testing; no blanket override or claim of exploitability is made here.
+- A disposable override probe produced zero production advisories, but a clean npm consumer of its packed artifact resolved the upstream-pinned vulnerable versions again: package-level overrides are not inherited. Explicitly packaging an npm shrinkwrap also failed to retain those overrides in clean npm and Bun consumers. A bundling probe carried incompatible versions outside their declared ranges, produced an approximately 39 MB archive containing macOS-specific packages, and `npm ls` reported invalid dependencies. None of these probes is a suitable release fix. A separate clean consumer of OMO 5.1.164 reported no npm advisories, but adopting it still requires the installer and role-graph work above.
+
+The existing Windows dual-graph policy gate still needs native Windows evidence and review. No Mac build, unit test or disposable smoke substitutes for that gate.
+
+## Follow-up: 23 December
+
+An isolated prototype moved the old OpenCode plugin and SDK to development dependencies, used Zod 4.6.7 directly, and upgraded OMO to 5.1.164. Its production Bun audit had no critical findings, but it was not adopted. In a cross-version conversion test, Zod 4.1.8's `toJSONSchema` emitted `minLength: 1` for its own `string().min(1)` and omitted that constraint for the same schema created by Zod 4.6.7. This demonstrates a compatibility risk, not an observation of the actual OpenCode host's converter. A real-host test and a design that retains the reviewed Codex policy-repair graph are required before removing the old dependency.
+
+A clean npm consumer of that prototype also reported a new high-severity `parse5` advisory through OMO's UI dependencies; a same-range npm audit fix did not resolve it. Audit results are time-sensitive and a clean source-worktree report alone does not prove a published consumer is clear.
+
+An offline OpenCode 1 host probe used temporary XDG directories and a disposable project, but its `debug config` command did not complete and was stopped. It read the user's home-level OpenCode config path during discovery, although the reported data, config, cache and state directories were temporary. No inference was run. This probe does not establish real-host plugin loading or schema behavior; future host testing needs a fully isolated OS user or a verified host-supported way to isolate home-level discovery.

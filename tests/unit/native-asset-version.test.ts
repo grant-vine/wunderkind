@@ -160,7 +160,7 @@ describe("native asset version markers", () => {
       const cisoMarkdown = readFileSync(cisoPath, "utf-8")
 
       writeFileSync(marketingPath, marketingMarkdown.replace(/wunderkind_version: ".*"/, 'wunderkind_version: "0.0.0"'), "utf-8")
-      writeFileSync(cisoPath, cisoMarkdown.replace(/^wunderkind_version: ".*"\n/m, ""), "utf-8")
+      writeFileSync(cisoPath, cisoMarkdown.replace(/^# wunderkind_version: ".*"\n/m, ""), "utf-8")
 
       const versionInfo = mod.detectNativeAgentMarkdownVersions("global")
       expect(versionInfo.allCurrent).toBe(false)

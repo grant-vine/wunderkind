@@ -23,7 +23,8 @@ function readFrontmatterValue(markdown: string, key: string): string | null {
   if (frontmatterEnd === -1) return null
 
   const frontmatter = normalized.slice(4, frontmatterEnd)
-  const match = frontmatter.match(new RegExp(String.raw`^${key}:\s*(?:"([^"]+)"|'([^']+)'|([^\n]+))\s*$`, "m"))
+  const prefix = key === WUNDERKIND_AGENT_VERSION_FRONTMATTER_KEY ? "(?:# )?" : ""
+  const match = frontmatter.match(new RegExp(String.raw`^${prefix}${key}:\s*(?:"([^"]+)"|'([^']+)'|([^\n]+))\s*$`, "m"))
 
   return match?.[1] ?? match?.[2] ?? match?.[3]?.trim() ?? null
 }

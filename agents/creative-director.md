@@ -1,7 +1,7 @@
 ---
 description: >
   Creative Director — Brand and UI/UX lead for design systems, visuals, and product experience.
-wunderkind_version: "0.28.14"
+# wunderkind_version: "0.29.0"
 mode: all
 model: openai/gpt-6.1-terra
 variant: high

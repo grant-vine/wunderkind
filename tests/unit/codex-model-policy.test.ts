@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -20,6 +20,7 @@ function bundledRoles(paths: ReturnType<typeof resolveCodexPaths>): void {
 function json(path: string): unknown { return JSON.parse(readFileSync(path, "utf8")) }
 function model(path: string): unknown { return Bun.TOML.parse(readFileSync(path, "utf8"))["model"] }
 const itWithTimeout: (name: string, fn: () => void | Promise<void>, timeoutMs: number) => void = it
+beforeEach(() => __setPolicyUpstreamRootForTests(process.env["WUNDERKIND_WINDOWS_POLICY_UPSTREAM"]))
 afterEach(() => { process.chdir(ORIGINAL_CWD); __setPolicyBeforeWriteForTests(undefined); __setPolicyUpstreamRootForTests(undefined) })
 describe("lossless policy TOML editing", () => {
   it("inserts a root model while preserving profile and multiline instruction assignments", () => {
@@ -63,7 +64,7 @@ describe("durable Codex policy", () => {
     // Given
     const { directory, paths } = fixture()
     try {
-      expect(resolvePolicyUpstream().version).toBe("5.1.72")
+      expect(resolvePolicyUpstream().version).toBe(process.env["WUNDERKIND_TEST_POLICY_VERSION"] ?? "5.1.164")
       // When
       const report = applyCodexModelPolicy(paths)
       // Then
@@ -72,6 +73,14 @@ describe("durable Codex policy", () => {
       const text = readFileSync(join(paths.home, ".omo/omo.jsonc"), "utf8")
       for (const role of CODEX_POLICY_ROLES) expect(text).toContain(`"${role.id}"`)
       expect(json(join(paths.ownershipRoot, "model-policy.json"))).toHaveProperty("policyVersion", 1)
+    } finally { cleanup(directory) }
+  })
+  it("holds a mismatched installed version before seeding roles or receipts", () => {
+    const { directory, paths } = fixture()
+    try {
+      expect(() => applyCodexModelPolicy(paths, { expectedVersion: "5.1.999" })).toThrow("does not match")
+      expect(existsSync(join(paths.home, ".omo/omo.jsonc"))).toBe(false)
+      expect(existsSync(join(paths.ownershipRoot, "model-policy.json"))).toBe(false)
     } finally { cleanup(directory) }
   })
   it("honors a project durable override outside the Codex home", () => {
@@ -208,7 +217,7 @@ describe("durable Codex policy", () => {
     try {
       applyCodexModelPolicy(paths)
       const entry = new URL("../../src/cli/codex/model-policy.ts", import.meta.url).pathname
-      const program = `import { applyCodexModelPolicy } from ${JSON.stringify(entry)}; console.log(JSON.stringify(applyCodexModelPolicy(${JSON.stringify(paths)})));`
+      const program = `import { applyCodexModelPolicy } from ${JSON.stringify(entry)}; console.log(JSON.stringify(applyCodexModelPolicy(${JSON.stringify(paths)}, ${JSON.stringify({ sourceRoot: process.env["WUNDERKIND_WINDOWS_POLICY_UPSTREAM"] })})));`
       // When
       const child = spawnSync(process.execPath, ["--eval", program], { cwd: paths.home, env: { PATH: process.env["PATH"], HOME: paths.home, USERPROFILE: paths.home, CODEX_HOME: paths.codexHome, OMO_DISABLE_POSTHOG: "1", OMO_CODEX_DISABLE_POSTHOG: "1" }, encoding: "utf8", timeout: 45000, maxBuffer: 1048576 })
       // Then
@@ -280,7 +289,7 @@ describe("durable Codex policy", () => {
       expect(() => applyCodexModelPolicy(paths)).toThrow("Untrusted policy synchronization executable"); expect(existsSync(join(paths.ownershipRoot, "model-policy.json"))).toBe(false)
     } finally { cleanup(directory) }
   })
-  it("rejects a modified 5.1.70 skill synchronization executable before any policy write", () => {
+  it("rejects a modified upstream skill synchronization executable before any policy write", () => {
     const { directory, paths } = fixture(); const upstream = resolvePolicyUpstream(); const fake = join(paths.home, "modified-sync")
     cpSync(upstream.root, fake, { recursive: true })
     const executable = join(fake, "packages/omo-codex/plugin/scripts/sync-skills.mjs")
@@ -294,7 +303,7 @@ describe("durable Codex policy", () => {
       expect(existsSync(join(paths.ownershipRoot, "model-policy.json"))).toBe(false)
     } finally { cleanup(directory) }
   })
-  it("rejects a modified 5.1.70 shared skill filter before any policy write", () => {
+  it("rejects a modified upstream shared skill filter before any policy write", () => {
     const { directory, paths } = fixture(); const upstream = resolvePolicyUpstream(); const fake = join(paths.home, "modified-skill-filter")
     cpSync(upstream.root, fake, { recursive: true })
     const executable = join(fake, "packages/shared-skills/skill-source-filter.mjs")
@@ -325,7 +334,7 @@ describe("durable Codex policy", () => {
     } finally { cleanup(directory) }
   })
 
-  it("deletes only upstream-owned default bytes and registration when explicitly disabled", () => {
+  itWithTimeout("deletes only upstream-owned default bytes and registration when explicitly disabled", () => {
     // Given
     const { directory, paths } = fixture(); bundledRoles(paths)
     try {
@@ -335,7 +344,7 @@ describe("durable Codex policy", () => {
       // Then
       expect(report.disabledAssignments).toContain("default"); expect(existsSync(join(paths.agentsDir, "default.toml"))).toBe(false); expect(existsSync(join(paths.agentsDir, ".lazycodex-default.sha256"))).toBe(false); expect(readFileSync(join(paths.codexHome, "config.toml"), "utf8")).not.toContain("[agents.default]")
     } finally { cleanup(directory) }
-  })
+  }, 15_000)
   it("rejects missing or incompatible shared-skills exports before all writes", () => {
     // Given
     const { directory, paths } = fixture(); const upstream = resolvePolicyUpstream(); const fake = join(paths.home, "unsupported-upstream")

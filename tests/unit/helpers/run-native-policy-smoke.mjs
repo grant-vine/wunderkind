@@ -5,8 +5,8 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
-const projectRoot = fileURLToPath(new URL("../../../", import.meta.url))
-const upstreamRoot = resolve(process.argv[2] ?? join(projectRoot, "node_modules/oh-my-openagent"))
+const projectRoot = process.env.WUNDERKIND_TEST_PACKAGE_ROOT ?? fileURLToPath(new URL("../../../", import.meta.url))
+const upstreamRoot = resolve(process.argv[2] ?? join(projectRoot, "node_modules/oh-my-opencode"))
 const temporary = mkdtempSync(join(realpathSync(tmpdir()), "wunderkind-native-policy-"))
 const runner = join(temporary, "runner.mjs")
 try {
@@ -19,8 +19,8 @@ const load = (name) => import(new URL(name, ${JSON.stringify(pathToFileURL(join(
 const { __setCodexPathOverrideForTests, resolveCodexPaths } = await load("paths.js");
 __setCodexPathOverrideForTests({home, codexHome:join(home,".codex"), wunderkindHome:join(home,".wunderkind")});
 const { __setPolicyUpstreamRootForTests, resolvePolicyUpstream } = await load("policy-upstream.js");
-__setPolicyUpstreamRootForTests(${JSON.stringify(upstreamRoot)});
-const upstream = resolvePolicyUpstream();
+const upstream = resolvePolicyUpstream(${JSON.stringify(upstreamRoot)});
+if (!process.env.WUNDERKIND_POLICY_ARCHIVE) __setPolicyUpstreamRootForTests(upstream.root);
 const version = JSON.parse((await import("node:fs")).readFileSync(join(root,"package.json"),"utf8")).version;
 const { __setCodexProcessRunnerForTests } = await load("process.js");
 let marketplace;
@@ -50,7 +50,7 @@ writeFileSync(manifest,JSON.stringify({agents:[...upstream.roles.keys()].map(id=
 process.argv=[process.execPath,join(root,"bin/wunderkind.js"),"codex","doctor","--apply-model-policy","--json"];
 await import(${JSON.stringify(pathToFileURL(join(projectRoot, "dist/cli/index.js")).href)});
 `, { flag: "wx" })
-  const env = { WUNDERKIND_POLICY_TRACE: process.env.WUNDERKIND_POLICY_TRACE === "1" ? "1" : "0", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: temporary, USERPROFILE: temporary, CODEX_HOME: join(temporary, ".codex"), TEMP: temporary, TMP: temporary, TMPDIR: temporary, DO_NOT_TRACK: "1", OMO_DISABLE_TELEMETRY: "1", OMO_DISABLE_POSTHOG: "1" }
+  const env = { WUNDERKIND_POLICY_ARCHIVE: process.env.WUNDERKIND_POLICY_ARCHIVE, WUNDERKIND_POLICY_TRACE: process.env.WUNDERKIND_POLICY_TRACE === "1" ? "1" : "0", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: temporary, USERPROFILE: temporary, CODEX_HOME: join(temporary, ".codex"), TEMP: temporary, TMP: temporary, TMPDIR: temporary, DO_NOT_TRACK: "1", OMO_DISABLE_TELEMETRY: "1", OMO_DISABLE_POSTHOG: "1" }
   const started = performance.now()
   const result = spawnSync(process.execPath, [runner], { cwd: temporary, env, encoding: "utf8", timeout: 90_000, maxBuffer: 2_000_000 })
   if (env.WUNDERKIND_POLICY_TRACE === "1") process.stderr.write(result.stderr ?? "")

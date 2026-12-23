@@ -24,7 +24,7 @@ export interface CodexModelPolicyReport {
   readonly holds: readonly string[]
 }
 export class CodexModelPolicyError extends Error { constructor(message: string) { super(message); this.name = "CodexModelPolicyError" } }
-export interface CodexModelPolicyOptions { readonly resetManagedKeys?: boolean }
+export interface CodexModelPolicyOptions { readonly resetManagedKeys?: boolean; readonly sourceRoot?: string; readonly expectedVersion?: string }
 function receiptPath(paths: CodexPaths): string { return join(paths.ownershipRoot, "model-policy.json") }
 function homeFor(paths: CodexPaths | { readonly codexHome: string; readonly wunderkindHome: string }): string { return "home" in paths ? paths.home : dirname(paths.wunderkindHome) }
 function policyContext(paths: CodexPaths | { readonly codexHome: string; readonly wunderkindHome: string; readonly ownershipRoot?: string }) {
@@ -126,7 +126,11 @@ export function inspectCodexModelPolicy(paths = resolveCodexPaths()): CodexModel
 }
 export function applyCodexModelPolicy(paths = resolveCodexPaths(), options: CodexModelPolicyOptions = {}): CodexModelPolicyReport {
   try {
-    const upstream = resolvePolicyUpstream(); const { receipt, layers, profile } = policyContext(paths)
+    const upstream = resolvePolicyUpstream(options.sourceRoot)
+    if (options.expectedVersion !== undefined && options.expectedVersion !== upstream.version) {
+      throw new CodexModelPolicyError("Installed LazyCodex version does not match the verified policy source")
+    }
+    const { receipt, layers, profile } = policyContext(paths)
     const deltas: PolicyDelta[] = []; const newReceipts: PolicyKeyReceipt[] = [...receipt.keys]
     const specialists = stageSpecialistModelPolicy(paths)
     deltas.push(...specialists.deltas)

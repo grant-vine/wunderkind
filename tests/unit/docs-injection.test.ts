@@ -105,7 +105,7 @@ function countSystemEntriesWithMarker(system: string[], marker: string): number 
   return system.reduce((count, entry) => count + (entry.includes(marker) ? 1 : 0), 0)
 }
 
-type PluginModule = { default: (...args: unknown[]) => Promise<{ "experimental.chat.system.transform"?: (input: unknown, output: TestOutput) => Promise<void> }> }
+type PluginModule = { default: { server: (...args: unknown[]) => Promise<{ "experimental.chat.system.transform"?: (input: unknown, output: TestOutput) => Promise<void> }> } }
 
 let cachedTransform: ((input: unknown, output: TestOutput) => Promise<void>) | null = null
 
@@ -116,7 +116,7 @@ async function ensureTransform(): Promise<void> {
 
   registerConfigManagerMock()
   const mod = (await import(INDEX_TEST_MODULE_URL)) as PluginModule
-  const pluginResult = await mod.default({})
+  const pluginResult = await mod.default.server({})
   const transform = pluginResult["experimental.chat.system.transform"]
   if (!transform) {
     throw new Error("Expected experimental.chat.system.transform to exist")
